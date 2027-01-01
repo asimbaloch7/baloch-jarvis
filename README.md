@@ -1,4 +1,4 @@
-# Baloch Jarvis 1.3.0 — dynamic voice personal release candidate
+# Baloch Jarvis 1.4.0 — context-aware app navigation personal release candidate
 
 A native, personal Android voice-control and productivity assistant for managing daily tasks, learning, projects, reminders, memories and client drafts. This consolidated personal preview implements the roadmap capabilities at bounded MVP scope, not a production-certified autonomous device controller.
 
@@ -20,13 +20,22 @@ Alternatively, with Android Studio and SDK installed, run `powershell -Execution
 
 If Android Studio did not generate `local.properties`, create it with `sdk.dir=C:/Users/YOUR_USERNAME/AppData/Local/Android/Sdk` (adjust to your SDK path). Do not commit this file.
 
-If a ready-built APK is supplied, you can instead install it directly: `adb install -r .\BalochJarvis-v1.3.0-rc.apk`. Debug signing is for personal testing. Android requires the same application ID AND signing certificate for in-place updates; an APK built by another debug signer cannot replace your existing build. Uninstalling removes local data. Keep your own release signing key safely for durable future releases.
+If a ready-built APK is supplied, you can instead install it directly: `adb install -r .\BalochJarvis-v1.4.0-rc.apk`. Debug signing is for personal testing. Android requires the same application ID AND signing certificate for in-place updates; an APK built by another debug signer cannot replace your existing build. Uninstalling removes local data. Keep your own release signing key safely for durable future releases.
 
 Once installed successfully, disconnect USB. The app and its locally saved data work without ADB. You may disable USB debugging after installation.
 
 ## Build and verification status
 
 The supplied APK is a release-candidate build produced from this source using the official Android SDK command-line tools (AAPT2, D8, zipalign, apksigner), the Kotlin 1.9.24 compiler with Compose compiler 1.5.14, and the AndroidX runtime dependencies resolved from the official Google and Maven Central repositories. The supplied binary uses the direct SDK build route; the included normal Gradle project uses Kotlin 2.0.21 and its Compose plugin for subsequent local builds. This means the two build routes are not byte-for-byte identical. No release signing key or personal API key is shipped. The candidate is signed with the existing project-specific debug certificate to preserve installation identity, but its application manifest is non-debuggable and D8 uses release mode. Android manifest, ZIP integrity, and signature are checked. See docs/BUILD-VERIFICATION.md for current JVM tests and build verification. App source including Compose screens compiled against actual Android and AndroidX libraries. No physical-device installation, UI screenshot, reminder delivery, or live Gemini request was tested here. The package is a hardened personal release candidate, not a certified production deployment. Read the migration and security checklist before trusting it with important information.
+
+## What's new in v1.4.0 — context-aware app navigation
+
+- Resolve installed launcher labels and known package aliases, including "Face Book", Facebook Lite, "Whats App", WhatsApp Messenger/Business, YouTube and Instagram. Ambiguous/uninstalled generic app labels are rejected.
+- Open an app and perform a bounded local scroll/search chain without extra confirmation for explicit low-risk commands ("open Facebook and scroll down"). Wait for the requested application package before the next context-dependent operation. Scroll up again or scroll down twice; up to four steps per request.
+- WhatsApp-style search: recognize search IDs such as menuitem_search, modern search-pill hints such as "Ask Meta AI or search", nested SearchView editors, and the nearest clickable parent of an explicit search control. Focus a verified editor if needed. Treat the focused application as the active window while its keyboard is visible. Do not type into chat composers, select contacts or send messages.
+- Scroll using native accessibility scroll actions first, selecting a visible main scroll container. On ordinary complete surfaces only, fall back to a single scoped swipe. Wider but bounded inspection skips unrelated data-sensitive subtrees without reading their contents; refuses protected/password surfaces and ambiguous controls.
+- Explicit search-only commands ("tap search", "open search in WhatsApp") execute locally. Other user-named navigation labels can use the validated SELECT capability in a multi-step or Gemini-generated plan with confirmation and app scope checks. Cloud planning still never receives screen data; opt-in and confirmation retained.
+- Same app ID, signer and encrypted storage schema. Version code 11, no new Android permission. Interactive-window accessibility flag supports verified keyboard transitions, never background window traversal. No physical-device validation yet; follow [context-aware navigation acceptance checklist](docs/CONTEXT-VOICE-GUIDE.md).
 
 ## What's new in v1.3.0 — dynamic system voice
 

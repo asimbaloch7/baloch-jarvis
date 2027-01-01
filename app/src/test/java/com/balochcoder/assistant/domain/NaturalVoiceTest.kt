@@ -52,8 +52,8 @@ class NaturalVoiceTest {
     @Test fun strictPlanLimits() {
         assertFalse(VoicePlanPolicy.valid(VoicePlan(emptyList())))
         assertFalse(VoicePlanPolicy.valid(VoicePlan(List(5){VoiceAction.Navigate.HOME})))
-        assertFalse(VoicePlanPolicy.valid(VoicePlan(listOf(VoiceAction.Open("WhatsApp"),VoiceAction.Search(null,"Asim")))))
-        assertFalse(VoicePlanPolicy.valid(VoicePlan(listOf(VoiceAction.Open("WhatsApp"),VoiceAction.Scroll.DOWN))))
+        assertTrue(VoicePlanPolicy.valid(VoicePlan(listOf(VoiceAction.Open("WhatsApp"),VoiceAction.Search(null,"Asim")))))
+        assertTrue(VoicePlanPolicy.valid(VoicePlan(listOf(VoiceAction.Open("WhatsApp"),VoiceAction.Scroll.DOWN))))
         assertFalse(VoicePlanPolicy.valid(VoicePlan(listOf(VoiceAction.Search("WhatsApp","a".repeat(301))))))
     }
     @Test fun cloudGrounding() {
@@ -71,5 +71,39 @@ class NaturalVoiceTest {
         assertFalse(VoicePlanPolicy.validQuery("Asim and send a message"))
         assertTrue(VoicePlanPolicy.validQuery("Python and JavaScript"))
         assertTrue(VoicePlanPolicy.validQuery("Asim Ali"))
+    }
+    @Test fun openFacebookThenScroll() {
+        val expected=listOf(VoiceAction.Open("Facebook"),VoiceAction.Scroll.DOWN)
+        assertEquals(expected,action("Open Facebook and scroll down"))
+        assertEquals(expected,action("Open Facebook then scroll down"))
+        assertTrue(VoicePlanPolicy.directLocal(VoicePlan(expected)))
+        assertEquals(listOf(VoiceAction.Open("Facebook"),VoiceAction.Scroll.UP),action("Open Facebook and swipe up"))
+    }
+    @Test fun explicitOpenSearch(){
+        assertEquals(listOf(VoiceAction.OpenSearch("WhatsApp")),action("Open WhatsApp and tap search"))
+        assertEquals(listOf(VoiceAction.OpenSearch("WhatsApp")),action("Tap the search icon in WhatsApp"))
+        assertEquals(listOf(VoiceAction.OpenSearch(null)),action("Click on the search box",true))
+    }
+    @Test fun scopedContextAndConfirmedLabels(){
+        assertFalse(VoicePlanPolicy.valid(VoicePlan(listOf(VoiceAction.Navigate.HOME,VoiceAction.Scroll.DOWN))))
+        assertFalse(VoicePlanPolicy.valid(VoicePlan(listOf(VoiceAction.Search("Google","coding"),VoiceAction.Scroll.DOWN))))
+        assertFalse(VoicePlanPolicy.valid(VoicePlan(listOf(VoiceAction.Navigate.BACK,VoiceAction.Select("Notifications")))))
+        assertTrue(VoicePlanPolicy.valid(VoicePlan(listOf(VoiceAction.Open("Facebook"),VoiceAction.Select("Notifications")))))
+        assertFalse(VoicePlanPolicy.directLocal(VoicePlan(listOf(VoiceAction.Open("Facebook"),VoiceAction.Select("Notifications")))))
+        assertEquals(listOf(VoiceAction.Open("Facebook"),VoiceAction.Select("Notifications")),action("Open Facebook and tap Notifications"))
+    }
+    @Test fun unsafeSelectLabelsRejected(){
+        for(label in listOf("Send","Delete","Post","Sign out","Allow","Payment","Transfer","Buy now","Subscribe","Password","Confirm order")){
+            assertFalse(label,VoicePlanPolicy.validControl(label))
+        }
+        assertTrue(VoicePlanPolicy.validControl("Notifications"))
+        assertTrue(VoicePlanPolicy.cloudValid(VoicePlan(listOf(VoiceAction.Select("Notifications"))),"Please activate Notifications"))
+        assertFalse(VoicePlanPolicy.cloudValid(VoicePlan(listOf(VoiceAction.Select("Notifications"))),"Please show Home"))
+    }
+    @Test fun boundedScrollVariations(){
+        assertEquals(listOf(VoiceAction.Scroll.UP),action("Scroll up again"))
+        assertEquals(listOf(VoiceAction.Scroll.DOWN),action("Move further down"))
+        assertEquals(listOf(VoiceAction.Scroll.DOWN,VoiceAction.Scroll.DOWN),action("Scroll down twice"))
+        assertNull(action("Keep scrolling forever"))
     }
 }

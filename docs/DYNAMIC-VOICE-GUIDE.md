@@ -1,5 +1,7 @@
 # Dynamic voice — v1.3.0
 
+For the current v1.4.0 build and its updated capabilities, see [Context-aware voice guide](CONTEXT-VOICE-GUIDE.md).
+
 ## Upgrade and setup
 1. Connect your unlocked Galaxy A16 via USB and run `adb devices`; accept the RSA prompt if necessary.
 2. Use `adb install -r .\BalochJarvis-v1.3.0-rc.apk`. Do not uninstall or clear app data. The APK uses version code 10, existing application ID and signer; normal in-place update should preserve local data/API key.

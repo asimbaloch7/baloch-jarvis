@@ -6,6 +6,8 @@ import java.util.Locale
 sealed interface VoiceAction {
     data class Open(val app:String):VoiceAction
     data class Search(val app:String?,val query:String):VoiceAction
+    data class OpenSearch(val app:String?):VoiceAction
+    data class Select(val label:String):VoiceAction
     enum class Navigate:VoiceAction { HOME, BACK, ASSISTANT, RECENTS }
     enum class Scroll:VoiceAction { UP, DOWN, LEFT, RIGHT }
 }
@@ -13,6 +15,8 @@ data class VoicePlan(val actions:List<VoiceAction>) {
     fun preview():String = actions.joinToString(". "){when(it){
         is VoiceAction.Open->"Open ${it.app}"
         is VoiceAction.Search->"Search ${it.app ?: "the current app"} for ${it.query}"
+        is VoiceAction.OpenSearch->"Open search in ${it.app ?: "the current app"}"
+        is VoiceAction.Select->"Activate ${it.label}"
         is VoiceAction.Navigate->when(it){VoiceAction.Navigate.HOME->"Go home";VoiceAction.Navigate.BACK->"Go back";VoiceAction.Navigate.ASSISTANT->"Return to Jarvis";VoiceAction.Navigate.RECENTS->"Show recent apps"}
         is VoiceAction.Scroll->"Scroll ${it.name.lowercase(Locale.ROOT)}"
     }}
@@ -25,20 +29,22 @@ object NaturalVoice {
     private val search="(?:search(?: for)?|look for|look up|find)"
     private val web=mapOf("google" to DeviceCommand.Engine.GOOGLE,"web" to DeviceCommand.Engine.GOOGLE,"internet" to DeviceCommand.Engine.GOOGLE,"browser" to DeviceCommand.Engine.GOOGLE,"chrome" to DeviceCommand.Engine.GOOGLE,"youtube" to DeviceCommand.Engine.YOUTUBE,"maps" to DeviceCommand.Engine.MAPS,"google maps" to DeviceCommand.Engine.MAPS)
     fun webEngine(name:String?)=web[name?.lowercase(Locale.ROOT)]
-    private fun appName(raw:String):String = raw.trim().replace(Regex("(?i)^the "), "").replace(Regex("(?i) app$"), "").trim()
+    private fun appName(raw:String):String = AppTargetPolicy.cleanName(raw)
     private fun candidate(vararg steps:VoiceAction)=VoicePlan(steps.toList()).takeIf{VoicePlanPolicy.valid(it)}
     fun parse(raw:String,hasSearchableApp:Boolean=false):VoicePlan? {
         if(raw.length>1000||raw.any{it.isISOControl()})return null
         parseOne(raw,hasSearchableApp)?.let{return it}
-        val parts=raw.trim().split(Regex("(?i)\\s*(?:,\\s*)?\\s+(?:and then|then|and(?=\\s+(?:open|launch|switch to|go home|go back|return to|leave|exit|scroll)\\b))\\s+"))
+        val parts=raw.trim().split(Regex("(?i)\\s*(?:,\\s*)?\\s+(?:and then|then|and(?=\\s+(?:open|launch|switch to|go home|go back|return to|leave|exit|scroll|swipe|tap|click|press|select|find|search)\\b))\\s+"))
         if(parts.size !in 2..4)return null
         val actions=mutableListOf<VoiceAction>()
         for(part in parts){
-            val p=parseOne(part,false)?.actions?.singleOrNull()?:when(SystemCommands.parse(part)){
+            val p=parseOne(part,actions.any{it is VoiceAction.Open}||hasSearchableApp)?.actions?.singleOrNull()?:when(SystemCommands.parse(part)){
                 SystemCommand.Navigation.HOME->VoiceAction.Navigate.HOME
                 SystemCommand.Navigation.BACK->VoiceAction.Navigate.BACK
                 SystemCommand.Navigation.ASSISTANT->VoiceAction.Navigate.ASSISTANT
                 SystemCommand.Navigation.RECENTS->VoiceAction.Navigate.RECENTS
+                is SystemCommand.Direction->VoiceAction.Scroll.valueOf(SystemCommands.parse(part).let{(it as SystemCommand.Direction).name})
+                is SystemCommand.Tap->return null // Generic label selection must pass parseOne.
                 else->when(val device=DeviceCommands.parse(part)){
                     is DeviceCommand.Open->VoiceAction.Open(device.app)
                     else->return null
@@ -54,9 +60,19 @@ object NaturalVoice {
         if(t.isBlank())return null
         fun match(pattern:String)=Regex("(?i)^$pattern$").matchEntire(t)?.groupValues
         fun query(app:String?,q:String)=candidate(VoiceAction.Search(app?.let(::appName),q.trim()))
+        // Opening search is a distinct action from entering a query. Do not guess a composer.
+        match("$open (.+?) (?:and then|and|then) (?:tap|click|open|select|press) (?:on )?(?:the )?search(?: (?:bar|box|icon|button|field))?")?.let{
+            return candidate(VoiceAction.OpenSearch(appName(it[1])))
+        }
+        match("(?:open|show|tap|click|press|select) (?:on )?(?:the )?search(?: (?:bar|box|icon|button|field))? (?:in|on|inside) (.+)")?.let{
+            return candidate(VoiceAction.OpenSearch(appName(it[1])))
+        }
+        match("(?:open|show|tap|click|press|select) (?:on )?(?:the )?search(?: (?:bar|box|icon|button|field))?")?.let{
+            return if(hasSearchableApp)candidate(VoiceAction.OpenSearch(null)) else null
+        }
         // Longer requests precede single-step intents. Repeated app name must match.
         match("$open (.+?) (?:and then|and|then) (?:inside|in|on) (.+?) $search (.+)")?.let{
-            if(!appName(it[1]).equals(appName(it[2]),true))return null
+            if(!appName(it[1]).replace(" ","").equals(appName(it[2]).replace(" ",""),true))return null
             return query(it[1],it[3])
         }
         match("$open (.+?) (?:and then|and|then) (?:there )?$search (.+)")?.let{return query(it[1],it[2])}
@@ -74,7 +90,15 @@ object NaturalVoice {
         match("(?:take me|return|go|bring me)(?: back)? (?:to )?(?:the )?home(?: screen)?")?.let{return candidate(VoiceAction.Navigate.HOME)}
         match("(?:go|take me|come) back(?: one (?:screen|page))?")?.let{return candidate(VoiceAction.Navigate.BACK)}
         match("(?:show|switch to|open) (?:the )?(?:app switcher|recent apps|recents)")?.let{return candidate(VoiceAction.Navigate.RECENTS)}
-        match("(?:scroll|swipe|move) (?:a little |a bit )?(up|down|left|right)(?: a bit| a little| please)?")?.let{return candidate(VoiceAction.Scroll.valueOf(it[1].uppercase(Locale.ROOT)))}
+        match("(?:scroll|swipe|move|go) (?:a little |a bit |further )?(up|down|left|right)(?: (?:again|a bit|a little|a bit more|one more time|further))?")?.let{return candidate(VoiceAction.Scroll.valueOf(it[1].uppercase(Locale.ROOT)))}
+        match("(?:scroll|swipe) (up|down|left|right) (twice|two times|2 times|three times|3 times|four times|4 times)")?.let{
+            val count=when(it[2].lowercase(Locale.ROOT)){"twice","two times","2 times"->2;"three times","3 times"->3;else->4}
+            val direction=VoiceAction.Scroll.valueOf(it[1].uppercase(Locale.ROOT))
+            return VoicePlan(List(count){direction})
+        }
+        match("(?:tap|click|press|select|choose|activate) (?:on )?(?:the )?(.+?)")?.let{
+            if(hasSearchableApp)return candidate(VoiceAction.Select(it[1].trim()))
+        }
         // Existing direct command routes handle exact opens/phone actions; new synonyms preserve app names.
         match("(?:switch(?: over)? to|go to|bring up|take me to) (.+)")?.let{return candidate(VoiceAction.Open(appName(it[1])))}
         if(hasSearchableApp)match("$search (.+)")?.let{return query(null,it[1])}
@@ -88,12 +112,30 @@ object VoicePlanPolicy {
     fun eligibleForCloud(raw:String)=raw.length in 1..1000 && !raw.any{it.isISOControl()} && !blockedRequest.containsMatchIn(raw) && !SystemCommands.protectedDictation(raw)
     fun validName(s:String)=s.length in 1..90 && s==s.trim() && s.any{it.isLetterOrDigit()} && s.all{it.isLetterOrDigit()||it in " ._&+-'’"} && !actionWords.containsMatchIn(s) && !SystemCommands.protectedLabel(s)
     fun validQuery(s:String)=s.length in 1..300 && s==s.trim() && s.any{it.isLetterOrDigit()} && !s.any{it.isISOControl()} && !actionWords.containsMatchIn(s) && !SystemCommands.protectedDictation(s)
-    fun valid(p:VoicePlan):Boolean = p.actions.size in 1..4 && p.actions.withIndex().all{(index,it)->when(it){
-        is VoiceAction.Open->validName(it.app)
-        is VoiceAction.Search->(it.app?.let(::validName) ?: (index==0))&&validQuery(it.query)
-        is VoiceAction.Scroll->index==0 // Do not scroll an unverified resulting window.
-        else->true
-    }}
+    // Label selection is limited to explicit navigation controls and requires confirmation. Do not
+    // allow action labels that post, purchase, send, delete, grant permissions or change accounts.
+    private val blockedControl=Regex("(?i)\\b(?:send|post|publish|share|buy|pay|transfer|delete|remove|erase|install|uninstall|allow|accept|agree|confirm|submit|sign out|log out|block|report|call|subscribe|purchase|order|checkout|password|pin|otp|permission|private|account)\\b")
+    fun validControl(s:String)=s.length in 1..80&&s==s.trim()&&s.any{it.isLetterOrDigit()}&&!s.any{it.isISOControl()}&&!actionWords.containsMatchIn(s)&&!blockedControl.containsMatchIn(s)&&!SystemCommands.protectedLabel(s)
+    fun valid(p:VoicePlan):Boolean {
+        if(p.actions.size !in 1..4)return false
+        // Foreground context is verified for every chained app operation. Global navigation invalidates it.
+        var scoped=true
+        for(action in p.actions){
+            when(action){
+                is VoiceAction.Open->{if(!validName(action.app))return false;scoped=true}
+                is VoiceAction.Search->{
+                    if(!validQuery(action.query)||(action.app!=null&&!validName(action.app))||(action.app==null&&!scoped))return false
+                    scoped=action.app==null||NaturalVoice.webEngine(action.app)==null
+                }
+                is VoiceAction.OpenSearch->{if(action.app?.let{!validName(it)}?:!scoped)return false;scoped=true}
+                is VoiceAction.Scroll->if(!scoped)return false
+                is VoiceAction.Select->if(!scoped||!validControl(action.label))return false
+                is VoiceAction.Navigate->scoped=false
+            }
+        }
+        return true
+    }
+    fun directLocal(p:VoicePlan)=valid(p)&&p.actions.all{it is VoiceAction.Open||it is VoiceAction.Scroll||it is VoiceAction.Search||it is VoiceAction.OpenSearch}
     /** No fabricated app/search strings, no private screen data, no arbitrary tools. */
     fun cloudValid(p:VoicePlan,utterance:String):Boolean {
         if(!valid(p)||!eligibleForCloud(utterance))return false
@@ -103,6 +145,8 @@ object VoicePlanPolicy {
         return p.actions.all{when(it){
             is VoiceAction.Open->grounded(it.app)
             is VoiceAction.Search->(it.app==null||grounded(it.app))&&grounded(it.query)
+            is VoiceAction.OpenSearch->it.app==null||grounded(it.app)
+            is VoiceAction.Select->grounded(it.label)
             else->true
         }}
     }

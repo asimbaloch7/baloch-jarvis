@@ -67,7 +67,7 @@ class JarvisCommandDispatcher(private val context:Context){
             }
             return Result("Please say confirm or cancel for the pending action.",confirmationPending=true)
         }
-        if(text.trimEnd('?', '.', '!').lowercase() in setOf("read screen","show controls","what is on my screen","what's on my screen","describe screen")){
+        if(text.trimEnd('?', '.', '!').lowercase() in setOf("read screen","show controls","what is on my screen","what's on my screen","describe screen","what can i tap","what buttons are here","show me the controls","list screen controls")){
             if(!AssistantPreferences(context).screenEnabled)return Result("Enable screen understanding in More, Settings in Jarvis first.")
             screen=access.screenSnapshot()
             val snap=screen?:return Result("Screen unavailable, protected, or too complex. Use manual controls.")
@@ -104,9 +104,13 @@ class JarvisCommandDispatcher(private val context:Context){
             return Result(list.joinToString(". "){it.name}.take(700))
         }
         val foreground=access.foregroundSearchPackage()
-        if(parsed==null){
+        // Search is safer than a generic tap: select the search affordance only, never a result/chat.
+        val searchTap=(parsed is SystemCommand.Tap&&Regex("(?i)^search(?: (?:icon|box|button|bar|field))?(?: (?:in|on|inside) .+)?$").matches(parsed.label.trim()))
+        if(parsed==null||searchTap){
             NaturalVoice.parse(text,foreground!=null)?.let{
-                if(it.actions.size==1)return Result(DynamicVoiceExecutor.run(access,it,foreground))
+                if(VoicePlanPolicy.directLocal(it)||(it.actions.size==1&&it.actions.single() !is VoiceAction.Select))return Result(DynamicVoiceExecutor.run(access,it,foreground))
+                // Arbitrary explicit control labels and cloud-generated plans are still reviewed.
+
                 val scope=access.windowScope()?:return Result("No active screen. Repeat your request.")
                 pendingVoice=PendingVoice(it,now,scope,foreground,false)
                 return Result("I propose: ${it.preview()}. Say confirm or cancel.",confirmationPending=true)
@@ -212,7 +216,7 @@ class JarvisCommandDispatcher(private val context:Context){
         is SystemCommand.Direction->access.scroll(c)
         is SystemCommand.Tap->access.tap(c.label)
         is SystemCommand.Dictate->access.dictate(c.text)
-        SystemCommand.Help->"Say get out of Google, find Asim in WhatsApp, switch to YouTube, search Google for coding, go back, go home, open recent apps, close all apps, scroll down, tap a visible label, type text, show today, remember, or stop listening. Say read screen and tap option, plan today, show calendar agenda, list routines or run learning session. For protected screens, use manual controls."
+        SystemCommand.Help->"Say open Facebook and scroll down, tap search in WhatsApp, find Asim in WhatsApp, switch to YouTube, search Google for coding, go back, go home, open recent apps, close all apps, scroll down, tap a visible label, type text, show today, remember, or stop listening. Say read screen and tap option, plan today, show calendar agenda, list routines or run learning session. For protected screens, use manual controls."
         SystemCommand.Stop->"Voice session ended."
     }
 }

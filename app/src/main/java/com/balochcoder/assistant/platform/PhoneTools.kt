@@ -16,6 +16,7 @@ import android.media.AudioManager
 import com.balochcoder.assistant.MainActivity
 import com.balochcoder.assistant.R
 import com.balochcoder.assistant.domain.DeviceCommand
+import com.balochcoder.assistant.domain.AppTargetPolicy
 
 object PhoneTools {
     fun unlocked(context:Context):Boolean {
@@ -58,14 +59,9 @@ object PhoneTools {
     }
     /** Resolve launcher labels uniquely; never choose between work/personal or similarly named apps. */
     fun resolveAppPackage(context:Context,name:String):String? {
-        val target=name.trim().lowercase(java.util.Locale.ROOT)
-        val aliases=mapOf("whats app" to "whatsapp","whatsapp messenger" to "whatsapp","you tube" to "youtube",
-            "google chrome" to "chrome","samsung internet" to "internet")
-        val label=aliases[target]?:target
-        val matches=context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),PackageManager.MATCH_ALL)
-            .filter{it.loadLabel(context.packageManager).toString().trim().lowercase(java.util.Locale.ROOT)==label}
-            .map{it.activityInfo.packageName}.distinct()
-        return matches.singleOrNull()
+        val candidates=context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),PackageManager.MATCH_ALL)
+            .map{AppTargetPolicy.Candidate(it.loadLabel(context.packageManager).toString(),it.activityInfo.packageName)}
+        return AppTargetPolicy.resolve(name,candidates)
     }
     private fun installedIntent(context:Context,name:String):Intent? =
         resolveAppPackage(context,name)?.let{context.packageManager.getLaunchIntentForPackage(it)}

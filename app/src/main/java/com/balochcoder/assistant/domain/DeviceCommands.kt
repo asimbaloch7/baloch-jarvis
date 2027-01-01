@@ -38,8 +38,8 @@ object DeviceCommands {
         }
         val dial=Regex("(?i)^(?:dial|call) (\\+?[0-9][0-9 ()-]{3,24}[0-9])$").matchEntire(text)
         if(dial!=null)return DeviceCommand.Dial(dial.groupValues[1].filter{it.isDigit()||it=='+'})
-        val open=Regex("(?i)^(?:open|launch|start) (?:the )?(.+?)(?: app)?$").matchEntire(text)
-        return open?.groupValues?.get(1)?.trim()?.takeIf{it.length in 1..100 && !it.contains(Regex("(?i)\\band\\b|[;\\n]"))}?.let{DeviceCommand.Open(it)}
+        val open=Regex("(?i)^(?:open|launch|start) (?:the )?(.+)$").matchEntire(text)
+        return open?.groupValues?.get(1)?.let(AppTargetPolicy::cleanName)?.takeIf{it.length in 1..100 && !it.contains(Regex("(?i)\\band\\b|[;\\n]"))}?.let{DeviceCommand.Open(it)}
     }
     private fun search(engine:String, query:String):DeviceCommand.Search? {
         val target=when(engine.lowercase()){ "youtube"->DeviceCommand.Engine.YOUTUBE;"maps","google maps"->DeviceCommand.Engine.MAPS;else->DeviceCommand.Engine.GOOGLE }
