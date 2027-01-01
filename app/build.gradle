@@ -10,9 +10,18 @@ android {
         applicationId 'com.balochcoder.assistant.jarvis'
         minSdk 28
         targetSdk 35
-        versionCode 11
-        versionName '1.4.0'
+        versionCode 12
+        versionName '1.5.0'
+        manifestPlaceholders = [jarvisAppLabel: 'Baloch Jarvis', jarvisAccessibilityLabel: 'Baloch Jarvis voice navigation']
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    // Explicit separate test edition: preserves the existing app and its private data.
+    if (providers.gradleProperty('jarvisTestEdition').orNull == 'true') {
+        defaultConfig {
+            applicationIdSuffix '.waketest'
+            versionNameSuffix '-waketest'
+            manifestPlaceholders = [jarvisAppLabel: 'Jarvis Wake Test', jarvisAccessibilityLabel: 'Jarvis Wake Test voice navigation']
+        }
     }
     // Supply a private user-managed signing key only through local environment variables.
     signingConfigs {
@@ -54,3 +63,4 @@ dependencies {
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'androidx.test:runner:1.6.2'
 }
+
