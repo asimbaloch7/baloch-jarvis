@@ -82,7 +82,7 @@ class JarvisVoiceService:Service(){
         if(!JarvisAccessibilityService.connected.value || JarvisAccessibilityService.current()?.unlocked()!=true){
             finish("Enable voice navigation and unlock the phone first.");return START_NOT_STICKY
         }
-        state.value=Status(true,if(wakeMode)"Waiting for Hey Jarvis. Say stop listening to end." else "System voice on. Speak across apps or say stop listening.",wakeMode)
+        state.value=Status(true,if(wakeMode)"Starting Hey Jarvis recognition…" else "Starting system-wide voice…",wakeMode)
         // Wake phrase is a gate on recognized speech, not a background hotword detector.
         val minutes=if(wakeMode)10 else 30
         scope.launch{delay(minutes*60*1000L);finish("$minutes-minute voice session ended. Start another session when needed.")}
@@ -93,24 +93,35 @@ class JarvisVoiceService:Service(){
                 if(!sessionAllowed())finish("Voice ended: phone locked or required access removed.")
             }
         }
-        voice=VoiceSession(this,maxSilenceRetries=12,onStopped={message->finish(message)},preferOnDevice=true,allowTurn={sessionAllowed()})
+        voice=VoiceSession(this,maxSilenceRetries=if(wakeMode)40 else 12,
+            onStopped={message->finish(message)},preferOnDevice=true,allowTurn={sessionAllowed()},
+            recognitionLanguage=if(wakeMode)"en-US" else null,
+            chooseTranscript={results->if(wakeMode)wakeGate.chooseTranscript(results,SystemClock.elapsedRealtime()) else results.firstOrNull().orEmpty()},
+            onListeningReady={
+                if(sessionAllowed())updateStatus(if(wakeMode){
+                    if(wakeGate.recognitionReady(SystemClock.elapsedRealtime()))"Listening for your command. Speak now."
+                    else "Say Hey Jarvis, or Hey Jarvis followed by a command."
+                }else "System voice on. Speak your next command.")
+            },
+            onRecognitionIssue={message->if(sessionAllowed())updateStatus(message)}
+        )
         voice?.start{utterance,reply->
             if(!sessionAllowed()){finish("Voice access ended.");return@start}
             if(terminating||commandJob?.isActive==true){reply("Wait for the previous command.",false);return@start}
             var command=utterance
             if(wakeMode) when(val decision=wakeGate.accept(utterance,SystemClock.elapsedRealtime())){
-                WakePhraseGate.Decision.Ignore->{state.value=Status(true,"Waiting for Hey Jarvis.",true);reply("",false);return@start}
-                WakePhraseGate.Decision.Acknowledge->{state.value=Status(true,"Wake phrase heard. Speak one command.",true);reply("I'm listening.",false);return@start}
+                WakePhraseGate.Decision.Ignore->{updateStatus("Waiting for Hey Jarvis.");reply("",false);return@start}
+                WakePhraseGate.Decision.Acknowledge->{updateStatus("Wake phrase heard. Preparing to listen…");reply("Yes, I'm listening.",false);return@start}
                 WakePhraseGate.Decision.Stop->{finish("System voice stopped.");return@start}
                 is WakePhraseGate.Decision.Command->command=decision.text
             }
             commandJob=scope.launch{
-                state.value=Status(true,"Processing a voice command…",wakeMode)
+                updateStatus("Processing a voice command…")
                 val result=try{withTimeout(55_000){dispatcher.dispatch(command)}}catch(e:TimeoutCancellationException){JarvisCommandDispatcher.Result("Command timed out. Try a shorter command.")}catch(e:CancellationException){throw e}catch(_:Exception){JarvisCommandDispatcher.Result("Android could not perform that command.")}
                 if(result.changedData)changes.value=changes.value+1
                 if(!sessionAllowed()){finish("Voice access ended.");return@launch}
                 if(result.end){finish(result.spoken)}else{
-                    state.value=Status(true,if(wakeMode)"Waiting for Hey Jarvis." else "System voice on. Speak your next command.",wakeMode)
+                    updateStatus("Responding…")
                     val response=if(wakeMode&&result.confirmationPending)result.spoken+" Start your confirmation with Hey Jarvis." else result.spoken
                     reply(response,false)
                 }
@@ -119,12 +130,20 @@ class JarvisVoiceService:Service(){
         return START_NOT_STICKY
     }
     private fun sessionAllowed()=!terminating&&PhoneTools.unlocked(this)&&JarvisAccessibilityService.connected.value&&notificationAvailable(this)&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
+    private fun updateStatus(detail:String){
+        if(terminating)return
+        val next=Status(true,detail,wakeMode)
+        if(next==state.value)return
+        state.value=next
+        // Status changes must never make a notification sound.
+        runCatching{getSystemService(NotificationManager::class.java).notify(NOTIFICATION,notification())}
+    }
     private fun notification():Notification {
         val immutable=PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open=PendingIntent.getActivity(this,3002,Intent(this,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),immutable)
         val stop=PendingIntent.getService(this,3003,Intent(this,JarvisVoiceService::class.java).setAction(STOP),immutable)
-        return Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_orbit).setContentTitle("Baloch Jarvis · Voice active")
-            .setContentText(if(wakeMode)"Waiting for Hey Jarvis. Say stop listening or tap Stop." else "Listening across apps. Say stop listening or tap Stop.")
+        return Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_orbit).setContentTitle(applicationInfo.loadLabel(packageManager).toString()+" · Voice active")
+            .setContentText(if(state.value.active)state.value.detail else "Starting voice recognition…")
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE)
             .addAction(Notification.Action.Builder(null,"Stop",stop).build()).build()
     }
@@ -146,3 +165,4 @@ class JarvisVoiceService:Service(){
         super.onDestroy()
     }
 }
+
