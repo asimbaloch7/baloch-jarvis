@@ -1,0 +1,3 @@
+<resources>
+    <string name="jarvis_accessibility_description">Optional voice navigation for your own unlocked phone. Reads visible control labels only on your explicit commands; does not collect screen contents, passwords or screenshots. Can navigate, scroll and select visible controls. Stop the microphone session from its notification at any time.</string>
+</resources>
