@@ -448,7 +448,7 @@ import java.time.format.DateTimeFormatter
                     IconTile(R.drawable.ic_voice_wave,if(systemStatus.active)Mint else Lilac,40.dp)
                     Column(Modifier.weight(1f)){
                         Text("System-wide voice",fontWeight=FontWeight.SemiBold,fontSize=14.sp,color=if(systemStatus.active)Mint else Ink)
-                        Text(if(systemStatus.active)systemStatus.detail else if(accessibilityConnected)"Ready · stays on across apps" else "Enable voice navigation in Accessibility",fontSize=12.sp,color=Muted)
+                        Text(if(systemStatus.active || systemStatus.detail != "System-wide voice is off.")systemStatus.detail else if(accessibilityConnected)"Ready · stays on across apps" else "Enable voice navigation in Accessibility",fontSize=12.sp,color=Muted)
                     }
                     if(systemStatus.active)TextButton(onClick={JarvisVoiceService.stop(ctx)}){Text("Stop")}
                     else Button(onClick={voiceConsent=true},enabled=!voice.active&&!vm.busy){Text(if(accessibilityConnected)"Start" else "Enable")}
@@ -504,7 +504,7 @@ import java.time.format.DateTimeFormatter
             Text("System voice listens across apps through a visible microphone session. It uses your Android speech provider, understands natural local commands, can optionally plan additional requests with Gemini after you enable that setting, and stops on lock, timeout, or Stop. Accessibility must be enabled manually.")
             Button(onClick={requestSystemVoice()},modifier=Modifier.fillMaxWidth()){Text(if(accessibilityConnected)"Start system-wide voice" else "Enable voice navigation")}
             OutlinedButton(onClick={requestSystemVoice(true)},modifier=Modifier.fillMaxWidth()){Text("Start Hey Jarvis mode")}
-            Text("Wake phrase filters speech during a visible session (up to 10 minutes, or earlier on silence/lock). Recognition may use your Android speech provider; on-device recognition is preferred when available.",fontSize=12.sp,color=Muted)
+            Text("Say “Hey Jarvis” and wait for “Yes, I’m listening” or the Speak now status. Or say “Hey Jarvis, open camera” in one turn. This visible English speech session lasts up to 10 minutes and stops on lock, silence or Stop. Offline recognition is preferred; the configured Android speech provider may use the network if offline speech is unavailable.",fontSize=12.sp,color=Muted)
             HorizontalDivider()
             Text("Chat voice answers questions in this app. With your Gemini key, approved questions and recent cloud turns are sent to Google. Chat voice stops when you leave.")
             OutlinedButton(onClick={requestVoice(vm.hasApiKey)},modifier=Modifier.fillMaxWidth()){Text(if(vm.hasApiKey)"Gemini conversation" else "Local chat voice")}
@@ -871,3 +871,4 @@ import java.time.format.DateTimeFormatter
         }}, confirmButton={Button(onClick={save(title,body,project,due)},enabled=title.isNotBlank()&&(kind!=Kind.REMINDER||(due?:0)>System.currentTimeMillis())&&(due==null||due!!>System.currentTimeMillis())&&(!draft||body.isNotBlank())){Text("Save")}},
         dismissButton={TextButton(onClick=cancel){Text("Cancel")}})
 }
+
