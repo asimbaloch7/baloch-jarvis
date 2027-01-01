@@ -1,8 +1,14 @@
-# Baloch Jarvis 1.4.0 — context-aware app navigation personal release candidate
+# Baloch Jarvis 1.5.0 — wake-phrase reliability test
 
 A native, personal Android voice-control and productivity assistant for managing daily tasks, learning, projects, reminders, memories and client drafts. This consolidated personal preview implements the roadmap capabilities at bounded MVP scope, not a production-certified autonomous device controller.
 
 **Target device:** Samsung Galaxy A16 (SM-A166E), Android 16. Minimum supported Android API: 28. Compile/target SDK: 35. Kotlin 2.0.21, Jetpack Compose/Material 3, Android Gradle Plugin 8.7.3, Gradle 8.10.2, Java 17-compatible source/bytecode.
+
+## Wake Test edition (v1.5.0)
+
+This update adds a separate, opt-in test package `com.balochcoder.assistant.jarvis.waketest` (label **Jarvis Wake Test**). It can be installed alongside v1.4.0 without touching the original data. The original signing key is unavailable; do not uninstall the original. The test package has independent storage, permissions and a different signer. See [Wake Test guide](docs/WAKE-TEST-GUIDE.md) for installation, the wake acknowledgement and recognition recovery changes, and the Galaxy A16 acceptance checklist.
+ 
+The normal build remains package `com.balochcoder.assistant.jarvis`; use `-PjarvisTestEdition=true` to build the side-by-side edition. Prior package, signer, and install instructions below describe historical releases. 
 
 ## Install or build on Windows
 
@@ -24,7 +30,7 @@ If a ready-built APK is supplied, you can instead install it directly: `adb inst
 
 Once installed successfully, disconnect USB. The app and its locally saved data work without ADB. You may disable USB debugging after installation.
 
-## Build and verification status
+## Historical v1.4 build and verification status
 
 The supplied APK is a release-candidate build produced from this source using the official Android SDK command-line tools (AAPT2, D8, zipalign, apksigner), the Kotlin 1.9.24 compiler with Compose compiler 1.5.14, and the AndroidX runtime dependencies resolved from the official Google and Maven Central repositories. The supplied binary uses the direct SDK build route; the included normal Gradle project uses Kotlin 2.0.21 and its Compose plugin for subsequent local builds. This means the two build routes are not byte-for-byte identical. No release signing key or personal API key is shipped. The candidate is signed with the existing project-specific debug certificate to preserve installation identity, but its application manifest is non-debuggable and D8 uses release mode. Android manifest, ZIP integrity, and signature are checked. See docs/BUILD-VERIFICATION.md for current JVM tests and build verification. App source including Compose screens compiled against actual Android and AndroidX libraries. No physical-device installation, UI screenshot, reminder delivery, or live Gemini request was tested here. The package is a hardened personal release candidate, not a certified production deployment. Read the migration and security checklist before trusting it with important information.
 
@@ -170,3 +176,4 @@ No root, shell-command tool, screen/password bypass, device administrator, backg
 ## Next engineering milestones
 
 Stable project IDs with a Room migration, calendar/day scheduling and recurring reminders, encrypted export/import, proper dependency injection and instrumentation tests, permission lifecycle tests on real Samsung devices, a backend AI gateway with restricted per-user tokens, opt-in memory retrieval, clearly scoped additional tool adapters, and release signing/CI.
+
