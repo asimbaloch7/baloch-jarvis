@@ -1,4 +1,4 @@
-# Baloch Jarvis 1.2.0 — hardened personal release candidate
+# Baloch Jarvis 1.3.0 — dynamic voice personal release candidate
 
 A native, personal Android voice-control and productivity assistant for managing daily tasks, learning, projects, reminders, memories and client drafts. This consolidated personal preview implements the roadmap capabilities at bounded MVP scope, not a production-certified autonomous device controller.
 
@@ -20,13 +20,22 @@ Alternatively, with Android Studio and SDK installed, run `powershell -Execution
 
 If Android Studio did not generate `local.properties`, create it with `sdk.dir=C:/Users/YOUR_USERNAME/AppData/Local/Android/Sdk` (adjust to your SDK path). Do not commit this file.
 
-If a ready-built APK is supplied, you can instead install it directly: `adb install -r .\BalochJarvis-v1.2.0-rc.apk`. Debug signing is for personal testing. Android requires the same application ID AND signing certificate for in-place updates; an APK built by another debug signer cannot replace your existing build. Uninstalling removes local data. Keep your own release signing key safely for durable future releases.
+If a ready-built APK is supplied, you can instead install it directly: `adb install -r .\BalochJarvis-v1.3.0-rc.apk`. Debug signing is for personal testing. Android requires the same application ID AND signing certificate for in-place updates; an APK built by another debug signer cannot replace your existing build. Uninstalling removes local data. Keep your own release signing key safely for durable future releases.
 
 Once installed successfully, disconnect USB. The app and its locally saved data work without ADB. You may disable USB debugging after installation.
 
 ## Build and verification status
 
-The supplied debug APK is a test build produced from this source using the official Android SDK command-line tools (AAPT2, D8, zipalign, apksigner), the Kotlin 1.9.24 compiler with Compose compiler 1.5.14, and the AndroidX runtime dependencies resolved from the official Google and Maven Central repositories. The supplied binary uses the direct SDK build route; the included normal Gradle project uses Kotlin 2.0.21 and its Compose plugin for subsequent local builds. This means the two build routes are not byte-for-byte identical. No release signing key or personal API key is shipped. The candidate is signed with the existing project-specific debug certificate to preserve installation identity, but its application manifest is non-debuggable and D8 uses release mode. Android manifest, ZIP integrity, and signature are checked. All 94 pure Kotlin unit tests passed independently of Gradle. App source including Compose screens compiled against actual Android and AndroidX libraries. No physical-device installation, UI screenshot, reminder delivery, or live Gemini request was tested here. The package is a hardened personal release candidate, not a certified production deployment. Read the migration and security checklist before trusting it with important information.
+The supplied APK is a release-candidate build produced from this source using the official Android SDK command-line tools (AAPT2, D8, zipalign, apksigner), the Kotlin 1.9.24 compiler with Compose compiler 1.5.14, and the AndroidX runtime dependencies resolved from the official Google and Maven Central repositories. The supplied binary uses the direct SDK build route; the included normal Gradle project uses Kotlin 2.0.21 and its Compose plugin for subsequent local builds. This means the two build routes are not byte-for-byte identical. No release signing key or personal API key is shipped. The candidate is signed with the existing project-specific debug certificate to preserve installation identity, but its application manifest is non-debuggable and D8 uses release mode. Android manifest, ZIP integrity, and signature are checked. See docs/BUILD-VERIFICATION.md for current JVM tests and build verification. App source including Compose screens compiled against actual Android and AndroidX libraries. No physical-device installation, UI screenshot, reminder delivery, or live Gemini request was tested here. The package is a hardened personal release candidate, not a certified production deployment. Read the migration and security checklist before trusting it with important information.
+
+## What's new in v1.3.0 — dynamic system voice
+
+- Natural phrasing interpreted locally first: get out from Google, come back to Jarvis, switch over to YouTube, find Asim in WhatsApp, open WhatsApp and search for Asim, search here for Asim.
+- Named app search resolves one installed launcher package, waits for its active window, then locates a uniquely identifiable accessibility search button or editor. It enters query text only into a verified search field, not a generic focused editor or chat composer. It never sends a message, clicks a result, or pretends search results were found.
+- Safe navigation and search plans with at most four actions execute sequentially; composed plans are previewed and confirmed, stop on failure, and are not retried automatically.
+- Optional **Dynamic voice with Gemini** switch under More → Settings → AI connection. Unmatched eligible spoken commands may be sent to Gemini (only the utterance, not screen contents, app catalog, conversation history, memory or notifications). Structured model proposals must pass capability, field, length, literal app/search grounding and scope checks and receive user confirmation. Disable at any time; off by default.
+- Enable Screen understanding in Settings for in-app search; existing Accessibility and microphone permissions are required. Supports available accessible controls, not arbitrary Android apps or actions. Search may be unsupported on a specific app/version/language; live WhatsApp and Samsung acceptance remain required.
+- Same app ID and signer, version code 10. No database or encrypted API-key schema changes. See [Dynamic voice guide](docs/DYNAMIC-VOICE-GUIDE.md).
 
 ## What's new in v1.2.0 (security and release candidate)
 

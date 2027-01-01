@@ -19,6 +19,12 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     private val archive=ChatArchive(application)
     private val archiveWrites=Channel<List<Message>?>(Channel.CONFLATED)
     var cloudEnabled by mutableStateOf(preferences.cloudEnabled);private set
+    var voiceCloudEnabled by mutableStateOf(preferences.voiceCloudEnabled);private set
+    fun changeVoiceCloudEnabled(enabled:Boolean){
+        if(enabled&&!hasApiKey)return
+        try{preferences.voiceCloudEnabled=enabled;voiceCloudEnabled=enabled}
+        catch(_:Exception){status="Could not change natural voice privacy preference."}
+    }
     var screenPrivacy by mutableStateOf(preferences.screenPrivacy);private set
     var storageReady by mutableStateOf(false);private set
     var storageUnavailable by mutableStateOf(false);private set
@@ -27,7 +33,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         if(enabled&&credentialState!=CredentialState.SAVED)return
         try{
             preferences.cloudEnabled=enabled;cloudEnabled=enabled
-            if(!enabled){cancelCloud();clearPendingProposal();cloudHistory.clear()}
+            if(!enabled){changeVoiceCloudEnabled(false);cancelCloud();clearPendingProposal();cloudHistory.clear()}
             status=if(enabled)"Gemini enabled. Explicit messages can be sent to Google." else "Local-only mode. Your API key remains encrypted."
         }catch(_:Exception){status="Could not change cloud privacy preference."}
     }

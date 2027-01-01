@@ -16,6 +16,8 @@ import com.balochcoder.assistant.domain.SystemCommand
 import com.balochcoder.assistant.domain.SystemCommands
 import com.balochcoder.assistant.domain.ScreenPolicy
 import com.balochcoder.assistant.domain.ScreenSnapshot
+import com.balochcoder.assistant.domain.SearchSurfacePolicy
+import com.balochcoder.assistant.domain.VoicePlanPolicy
 import com.balochcoder.assistant.data.AssistantPreferences
 import android.os.SystemClock
 import kotlinx.coroutines.delay
@@ -123,6 +125,81 @@ class JarvisAccessibilityService: AccessibilityService() {
             return ScreenSnapshot(scope,name,labels,SystemClock.elapsedRealtime())
         }finally{view.nodes.forEach(::release)}
     }
+    /** Only launcher-visible, ordinary apps may be searched. No content is sent to the planner. */
+    fun foregroundSearchPackage():String? {
+        if(!unlocked())return null
+        val pkg=packageNameOfWindow()?.takeUnless(::protectedPackage)?:return null
+        val homes=packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),PackageManager.MATCH_DEFAULT_ONLY)
+        if(homes.any{it.activityInfo.packageName==pkg})return null
+        return pkg.takeIf{packageManager.getLaunchIntentForPackage(it)!=null}
+    }
+    private enum class SearchState { ENTERED, OPENED, WAITING, BLOCKED, CHANGED }
+    private fun inspectSearch(pkg:String,query:String,allowOpen:Boolean):SearchState {
+        if(!unlocked()||protectedPackage(pkg)||current()!==this||!AssistantPreferences(this).screenEnabled)return SearchState.BLOCKED
+        val root=rootInActiveWindow?:return SearchState.WAITING
+        if(root.packageName?.toString()!=pkg){release(root);return SearchState.CHANGED}
+        val scope="$pkg:${root.windowId}"
+        val view=inspect(root)
+        try {
+            if(view.privateScreen||view.truncated)return SearchState.BLOCKED
+            fun ordinary(n:AccessibilityNodeInfo)=n.packageName?.toString()==pkg&&n.isVisibleToUser&&n.isEnabled&&!n.isPassword
+            fun searchEditor(n:AccessibilityNodeInfo)=ordinary(n)&&n.isEditable&&SearchSurfacePolicy.editor(n.viewIdResourceName,n.hintText?.toString(),n.contentDescription?.toString())
+            val candidates=view.nodes.filter(::searchEditor).distinct()
+            val editor=candidates.singleOrNull()
+            if(editor!=null){
+                if(!unlocked()||windowScope()!=scope||!editor.refresh()||!searchEditor(editor))return SearchState.CHANGED
+                val args=Bundle().apply{putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,query)}
+                if(editor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args))return SearchState.ENTERED
+                return SearchState.BLOCKED
+            }
+            if(candidates.isNotEmpty())return SearchState.BLOCKED
+            if(!allowOpen)return SearchState.WAITING
+            // Only explicit search buttons. Never click arbitrary result text, history or contacts.
+            val buttons=view.nodes.filter{n->ordinary(n)&&n.isClickable&&!n.isEditable&&
+                (SearchSurfacePolicy.label(n.contentDescription?.toString())||
+                (SearchSurfacePolicy.resourceId(n.viewIdResourceName)&&
+                (SearchSurfacePolicy.label(n.text?.toString())||n.className?.toString()?.contains("Button")==true)))}.distinct()
+            val button=buttons.singleOrNull()?:return if(buttons.isEmpty())SearchState.WAITING else SearchState.BLOCKED
+            if(!unlocked()||windowScope()!=scope||!button.refresh()||!ordinary(button)||!button.isClickable||button.isEditable)return SearchState.CHANGED
+            val stillSearch=SearchSurfacePolicy.label(button.contentDescription?.toString())||
+                (SearchSurfacePolicy.resourceId(button.viewIdResourceName)&&(SearchSurfacePolicy.label(button.text?.toString())||button.className?.toString()?.contains("Button")==true))
+            if(!stillSearch)return SearchState.CHANGED
+            return if(button.performAction(AccessibilityNodeInfo.ACTION_CLICK))SearchState.OPENED else SearchState.BLOCKED
+        }finally{view.nodes.forEach(::release)}
+    }
+    /** Bounded wait for activity/search UI; verify package and editor at every step; never submit a result. */
+    suspend fun searchApp(app:String?,query:String,boundPackage:String?):PhoneTools.Result {
+        fun fail(msg:String)=PhoneTools.Result(msg,success=false)
+        if(!AssistantPreferences(this).screenEnabled)return fail("Enable screen understanding in Jarvis Settings for in-app search.")
+        if(!unlocked()||!VoicePlanPolicy.validQuery(query))return fail("Use an ordinary search query on your unlocked phone.")
+        val pkg=if(app==null)boundPackage else PhoneTools.resolveAppPackage(this,app)
+        if(pkg==null||protectedPackage(pkg))return fail("I couldn't identify a unique searchable app. Open it manually and try search here.")
+        if(app==null&&foregroundSearchPackage()!=pkg)return fail("The active app changed. Repeat your search request.")
+        val name=app?:runCatching{packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg,0)).toString()}.getOrDefault("the current app")
+        if(packageNameOfWindow()!=pkg){
+            if(app==null||!PhoneTools.launchPackage(this,pkg))return fail("I couldn't open $name.")
+            var ready=false
+            for(i in 0 until 20){
+                delay(250)
+                if(!unlocked()||current()!==this||!AssistantPreferences(this).screenEnabled)return fail("Search stopped.")
+                if(packageNameOfWindow()==pkg){ready=true;break}
+            }
+            if(!ready)return fail("$name did not open a searchable screen. Try again when it is visible.")
+        }
+        var opened=false
+        repeat(20){
+            when(inspectSearch(pkg,query,!opened)){
+                SearchState.ENTERED->return PhoneTools.Result("Entered your search in $name. Review the results.",external=true)
+                SearchState.OPENED->opened=true
+                SearchState.BLOCKED->return fail("This screen is protected, complex, or has ambiguous search controls. Use its search field manually.")
+                SearchState.CHANGED->return fail("The active screen changed. Repeat your search request.")
+                SearchState.WAITING->Unit
+            }
+            delay(250)
+        }
+        return fail("I couldn't find an accessible search field in $name. Open its search box and say search here.")
+    }
+
     fun tap(label:String):String{
         if(SystemCommands.protectedLabel(label))return "For security, interact with that control manually."
         return clickLabels(setOf(label.lowercase(java.util.Locale.ROOT)))

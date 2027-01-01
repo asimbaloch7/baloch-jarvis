@@ -8,6 +8,9 @@ class AssistantPreferences(context:Context){
     var cloudEnabled:Boolean
         get()=p.getBoolean("cloud_enabled",false)
         set(value){check(p.edit().putBoolean("cloud_enabled",value).commit())}
+    var voiceCloudEnabled:Boolean
+        get()=p.getBoolean("dynamic_voice_cloud",false)
+        set(value){check(p.edit().putBoolean("dynamic_voice_cloud",value).commit())}
     var screenPrivacy:Boolean
         get()=p.getBoolean("screen_privacy",true)
         set(value){p.edit().putBoolean("screen_privacy",value).apply()}

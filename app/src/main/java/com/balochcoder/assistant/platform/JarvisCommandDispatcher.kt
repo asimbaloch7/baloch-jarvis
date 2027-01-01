@@ -7,19 +7,28 @@ import com.balochcoder.assistant.data.Store
 import com.balochcoder.assistant.data.RoutineStore
 import com.balochcoder.assistant.data.AssistantPreferences
 import com.balochcoder.assistant.data.GitHubClient
+import com.balochcoder.assistant.data.GeminiVoicePlanner
+import com.balochcoder.assistant.data.GeminiCredentialStore
+import com.balochcoder.assistant.data.CloudErrors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Structured local routing. Commands run sequentially; no LLM can invoke the accessibility adapter. */
+/** Local-first routing + explicitly approved, validated cloud plans. The model never invokes Android APIs. */
 class JarvisCommandDispatcher(private val context:Context){
     private val gate=ConfirmationGate()
+    private val preferences=AssistantPreferences(context)
+    private val cloudPlanner=GeminiVoicePlanner()
+    private data class PendingVoice(val plan:VoicePlan,val at:Long,val scope:String,val pkg:String?,val cloud:Boolean)
+    private var pendingVoice:PendingVoice?=null
+    private fun cloudAllowed()=preferences.cloudEnabled&&preferences.voiceCloudEnabled
     private var pendingPlan:Pair<Plan,Long>?=null
     private var pendingRoutine:Pair<RoutinePlan,Long>?=null
     private var screen:ScreenSnapshot?=null
     private var pendingScreen:Pair<ScreenSnapshot,Int>?=null
     private val routines=RoutineExecutor(context)
     data class Result(val spoken:String,val end:Boolean=false,val changedData:Boolean=false,val confirmationPending:Boolean=false)
-    fun clear(){gate.clear();pendingPlan=null;pendingRoutine=null;screen=null;pendingScreen=null}
+    fun clear(){pendingVoice=null;gate.clear();pendingPlan=null;pendingRoutine=null;screen=null;pendingScreen=null}
     suspend fun dispatch(raw:String):Result{
         val text=raw.trim().take(1000)
         val parsed=SystemCommands.parse(text)
@@ -30,15 +39,21 @@ class JarvisCommandDispatcher(private val context:Context){
         pendingPlan=pendingPlan?.takeIf{now-it.second in 0..20_000}
         pendingRoutine=pendingRoutine?.takeIf{now-it.second in 0..60_000}
         pendingScreen=pendingScreen?.takeIf{now-it.first.at in 0..60_000}
+        pendingVoice=pendingVoice?.takeIf{now-it.at in 0..45_000&&(!it.cloud||cloudAllowed())}
         val pending=gate.peek(now)
-        if(pending!=null||pendingPlan!=null||pendingRoutine!=null||pendingScreen!=null){
+        if(pending!=null||pendingPlan!=null||pendingRoutine!=null||pendingScreen!=null||pendingVoice!=null){
             if(SystemCommands.cancellation(text)){clear();return Result("Cancelled.")}
             if(SystemCommands.confirmation(text)){
                 val plan=pendingPlan?.first
                 val routine=pendingRoutine?.first
                 val selected=pendingScreen
+                val voicePlan=pendingVoice
                 val command=gate.consume(now,access.windowScope());clear()
                 return when{
+                    voicePlan!=null->{
+                        if((voicePlan.cloud&&!cloudAllowed())||!access.unlocked()||access.windowScope()!=voicePlan.scope)return Result("Voice plan expired or the screen changed. Repeat your request.")
+                        Result(DynamicVoiceExecutor.run(access,voicePlan.plan,voicePlan.pkg){!voicePlan.cloud||cloudAllowed()})
+                    }
                     selected!=null->{
                         val fresh=access.screenSnapshot()
                         val label=fresh?.let{selected.first.selected(selected.second,now,it)}
@@ -88,6 +103,15 @@ class JarvisCommandDispatcher(private val context:Context){
             val list=withContext(Dispatchers.IO){RoutineStore(context).all()}
             return Result(list.joinToString(". "){it.name}.take(700))
         }
+        val foreground=access.foregroundSearchPackage()
+        if(parsed==null){
+            NaturalVoice.parse(text,foreground!=null)?.let{
+                if(it.actions.size==1)return Result(DynamicVoiceExecutor.run(access,it,foreground))
+                val scope=access.windowScope()?:return Result("No active screen. Repeat your request.")
+                pendingVoice=PendingVoice(it,now,scope,foreground,false)
+                return Result("I propose: ${it.preview()}. Say confirm or cancel.",confirmationPending=true)
+            }
+        }
         // Read the local catalog only for routine-shaped requests, not every spoken command.
         val routineCandidate=text.startsWith("run ",true)||text.startsWith("start ",true)||text.startsWith("set timer",true)||text.startsWith("set a timer",true)||Regex("(?i)\\s+then\\s+").containsMatchIn(text)
         if(routineCandidate){
@@ -98,7 +122,11 @@ class JarvisCommandDispatcher(private val context:Context){
                     pendingRoutine=plan to now
                     return Result("Run ${plan.name}? ${plan.commands.joinToString(". ")}. Say confirm or cancel.",confirmationPending=true)
                 }
-                is RoutineResolution.Invalid->return Result(result.message)
+                is RoutineResolution.Invalid->{
+                    if(cloudAllowed()&&!Regex("(?i)^(?:run|start) |^set (?:a )?timer").containsMatchIn(text)&&VoicePlanPolicy.eligibleForCloud(text))
+                        return proposeCloud(text,access,foreground)
+                    return Result(result.message)
+                }
                 RoutineResolution.NotRoutine->Unit
             }
         }
@@ -112,7 +140,11 @@ class JarvisCommandDispatcher(private val context:Context){
             }
             return Result(execute(access,parsed))
         }
-        DeviceCommands.parse(text)?.let{return Result(access.device(it).message)}
+        DeviceCommands.parse(text)?.let{
+            val result=access.device(it)
+            if(result.success||it !is DeviceCommand.Open||!cloudAllowed())return Result(result.message)
+            return proposeCloud(text,access,foreground)
+        }
         val lower=text.lowercase()
         when{
             lower in setOf("show today","today","read tasks","show tasks","read my tasks")->{
@@ -142,7 +174,22 @@ class JarvisCommandDispatcher(private val context:Context){
             pendingPlan=plan to now
             return Result("Save ${plan.tool.name.lowercase().replace('_',' ')}: ${plan.title}? Say confirm or cancel.",confirmationPending=true)
         }
-        return Result("That command is not supported in system voice mode. Say help, or open assistant for Gemini conversation.")
+        return proposeCloud(text,access,foreground)
+    }
+    private suspend fun proposeCloud(text:String,access:JarvisAccessibilityService,foreground:String?):Result{
+        if(!VoicePlanPolicy.eligibleForCloud(text))return Result("I can't automate that request safely. Use manual controls for sensitive or destructive operations.")
+        if(!cloudAllowed())return Result("I couldn't map that request yet. Try saying it another way, or enable Dynamic voice with Gemini in Jarvis Settings.")
+        val scope=access.windowScope()?:return Result("No active screen. Try again.")
+        val key=try{withContext(Dispatchers.IO){GeminiCredentialStore(context).read()}}
+        catch(e:CancellationException){throw e}catch(_:Exception){return Result("Your saved Gemini key is unavailable. Check Settings.")}
+        if(key==null)return Result("Add your Gemini API key in Settings.")
+        if(!access.unlocked()||!cloudAllowed()||access.windowScope()!=scope)return Result("Voice request stopped.")
+        val proposal=try{cloudPlanner.propose(text,key,preferences.model)}
+        catch(e:CancellationException){throw e}catch(e:Exception){return Result("Dynamic voice planning failed. "+CloudErrors.message(e))}
+        if(!cloudAllowed()||JarvisAccessibilityService.current()!==access||!access.unlocked()||access.windowScope()!=scope)return Result("The screen or voice settings changed. Repeat your request.")
+        if(proposal==null)return Result("I couldn't make a safe action plan for that request. Try naming the app and what to search for, or say read screen.")
+        pendingVoice=PendingVoice(proposal,SystemClock.elapsedRealtime(),scope,foreground,true)
+        return Result("I propose: ${proposal.preview()}. Say confirm or cancel.",confirmationPending=true)
     }
     private suspend fun save(plan:Plan):Result{
         val error=PlanPolicy.validate(plan)
@@ -165,7 +212,7 @@ class JarvisCommandDispatcher(private val context:Context){
         is SystemCommand.Direction->access.scroll(c)
         is SystemCommand.Tap->access.tap(c.label)
         is SystemCommand.Dictate->access.dictate(c.text)
-        SystemCommand.Help->"Say open YouTube, search Google for coding, go back, go home, open recent apps, close all apps, scroll down, tap a visible label, type text, show today, remember, or stop listening. Say read screen and tap option, plan today, show calendar agenda, list routines or run learning session. For protected screens, use manual controls."
+        SystemCommand.Help->"Say get out of Google, find Asim in WhatsApp, switch to YouTube, search Google for coding, go back, go home, open recent apps, close all apps, scroll down, tap a visible label, type text, show today, remember, or stop listening. Say read screen and tap option, plan today, show calendar agenda, list routines or run learning session. For protected screens, use manual controls."
         SystemCommand.Stop->"Voice session ended."
     }
 }

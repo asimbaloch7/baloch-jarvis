@@ -106,7 +106,7 @@ class JarvisVoiceService:Service(){
             }
             commandJob=scope.launch{
                 state.value=Status(true,"Processing a voice command…",wakeMode)
-                val result=try{withTimeout(25_000){dispatcher.dispatch(command)}}catch(e:TimeoutCancellationException){JarvisCommandDispatcher.Result("Command timed out. Try a shorter command.")}catch(e:CancellationException){throw e}catch(_:Exception){JarvisCommandDispatcher.Result("Android could not perform that command.")}
+                val result=try{withTimeout(55_000){dispatcher.dispatch(command)}}catch(e:TimeoutCancellationException){JarvisCommandDispatcher.Result("Command timed out. Try a shorter command.")}catch(e:CancellationException){throw e}catch(_:Exception){JarvisCommandDispatcher.Result("Android could not perform that command.")}
                 if(result.changedData)changes.value=changes.value+1
                 if(!sessionAllowed()){finish("Voice access ended.");return@launch}
                 if(result.end){finish(result.spoken)}else{

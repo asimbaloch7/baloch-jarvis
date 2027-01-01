@@ -56,9 +56,24 @@ object PhoneTools {
         } ?: return false
         return open(context,intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
-    private fun installedIntent(context:Context,name:String):Intent? = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_ALL)
-        .firstOrNull { it.loadLabel(context.packageManager).toString().equals(name.trim(),true) }
-        ?.let { context.packageManager.getLaunchIntentForPackage(it.activityInfo.packageName) }
+    /** Resolve launcher labels uniquely; never choose between work/personal or similarly named apps. */
+    fun resolveAppPackage(context:Context,name:String):String? {
+        val target=name.trim().lowercase(java.util.Locale.ROOT)
+        val aliases=mapOf("whats app" to "whatsapp","whatsapp messenger" to "whatsapp","you tube" to "youtube",
+            "google chrome" to "chrome","samsung internet" to "internet")
+        val label=aliases[target]?:target
+        val matches=context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),PackageManager.MATCH_ALL)
+            .filter{it.loadLabel(context.packageManager).toString().trim().lowercase(java.util.Locale.ROOT)==label}
+            .map{it.activityInfo.packageName}.distinct()
+        return matches.singleOrNull()
+    }
+    private fun installedIntent(context:Context,name:String):Intent? =
+        resolveAppPackage(context,name)?.let{context.packageManager.getLaunchIntentForPackage(it)}
+    fun launchPackage(context:Context,pkg:String):Boolean {
+        if(!unlocked(context))return false
+        val intent=context.packageManager.getLaunchIntentForPackage(pkg)?:return false
+        return open(context,intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
     fun execute(context:Context,command:DeviceCommand):Result {
         if(!unlocked(context))return Result("Unlock your phone manually first.",success=false)
         return when(command){

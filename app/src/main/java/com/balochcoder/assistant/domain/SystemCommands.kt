@@ -13,7 +13,7 @@ sealed interface SystemCommand {
 object SystemCommands {
     private val whitespace=Regex("\\s+")
     private val polite=Regex("(?i)^(?:please |hey jarvis[, ]+|hey baloch(?: assistant)?[, ]+|can you |could you )+")
-    private val tap=Regex("(?i)^(?:tap|click|press|select) (?:the )?(.+)$")
+    private val tap=Regex("(?i)^(?:tap|click|press|select|choose) (?:on )?(?:the )?(.+)$")
     private val dictate=Regex("(?i)^(?:type|dictate|enter text) (.+)$")
     private val scroll=Regex("(?i)^(?:scroll|swipe) (up|down|left|right)$")
     private val aliases=buildMap<String,SystemCommand>{
@@ -24,8 +24,8 @@ object SystemCommands {
         add(SystemCommand.Navigation.NOTIFICATIONS,"show notification shade","open notification shade","open notifications","pull down notifications")
         add(SystemCommand.Navigation.QUICK_SETTINGS,"quick settings","open quick settings","show quick settings","control panel")
         add(SystemCommand.Navigation.ASSISTANT,"return to assistant","open assistant","open baloch assistant","open jarvis","back to assistant","go to assistant")
-        add(SystemCommand.Navigation.CLOSE_ALL_APPS,"close all apps","close all tasks","clear recent apps","clear all tasks","close all recent apps","clear recents","close all background apps")
-        add(SystemCommand.Navigation.CLOSE_ALL_TABS,"close all tabs","close browser tabs","clear all tabs","close all browser tabs")
+        add(SystemCommand.Navigation.CLOSE_ALL_APPS,"close all apps","close all tasks","clear recent apps","clear all tasks","close all recent apps","clear recents","close all background apps","clear all recent apps","clear all running apps","close every app","close all running applications","clear all running applications")
+        add(SystemCommand.Navigation.CLOSE_ALL_TABS,"close all tabs","close browser tabs","clear all tabs","close all browser tabs","close every tab","clear every tab")
         add(SystemCommand.Help,"help","what can you do","voice commands","show commands","list commands")
         add(SystemCommand.Stop,"stop","stop listening","stop jarvis","end conversation","end session","stop voice","goodbye")
     }

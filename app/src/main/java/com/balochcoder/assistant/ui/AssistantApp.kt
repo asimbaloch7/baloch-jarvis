@@ -501,7 +501,7 @@ import java.time.format.DateTimeFormatter
     }
     if(voiceConsent)AlertDialog(onDismissRequest={voiceConsent=false},title={Text("Choose voice mode")},
         text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
-            Text("System voice listens across apps through a visible microphone session. It uses your Android speech provider, executes only explicit local voice commands, and stops on lock, timeout, or Stop. Accessibility must be enabled manually.")
+            Text("System voice listens across apps through a visible microphone session. It uses your Android speech provider, understands natural local commands, can optionally plan additional requests with Gemini after you enable that setting, and stops on lock, timeout, or Stop. Accessibility must be enabled manually.")
             Button(onClick={requestSystemVoice()},modifier=Modifier.fillMaxWidth()){Text(if(accessibilityConnected)"Start system-wide voice" else "Enable voice navigation")}
             OutlinedButton(onClick={requestSystemVoice(true)},modifier=Modifier.fillMaxWidth()){Text("Start Hey Jarvis mode")}
             Text("Wake phrase filters speech during a visible session (up to 10 minutes, or earlier on silence/lock). Recognition may use your Android speech provider; on-device recognition is preferred when available.",fontSize=12.sp,color=Muted)
@@ -755,6 +755,10 @@ import java.time.format.DateTimeFormatter
                 Column(Modifier.weight(1f)){Text("Enable Gemini");Text("Off disables Gemini requests and retains your encrypted key.",color=Muted,fontSize=12.sp)}
                 Switch(checked=vm.cloudEnabled,onCheckedChange=vm::changeCloudEnabled,enabled=vm.credentialState==CredentialState.SAVED&&!vm.credentialBusy)
             }
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Column(Modifier.weight(1f)){Text("Dynamic voice with Gemini");Text("For unmatched system-wide voice requests, send only your spoken command (including names or search terms) to Gemini. Review and confirm proposed actions. No screen contents or history are sent.",color=Muted,fontSize=12.sp)}
+                Switch(checked=vm.voiceCloudEnabled&&vm.cloudEnabled,onCheckedChange=vm::changeVoiceCloudEnabled,enabled=vm.hasApiKey)
+            }
             Button(onClick={keyDraft="";keyError=false;keyDialog=true},enabled=manageKeyEnabled,modifier=Modifier.fillMaxWidth()){
                 Text(if(vm.credentialState in setOf(CredentialState.SAVED,CredentialState.UNAVAILABLE))"Replace API key" else "Add API key")
             }
@@ -770,10 +774,10 @@ import java.time.format.DateTimeFormatter
             OutlinedButton(onClick={requestDefault()}){Text(if(isDefaultAssistant)"Manage default assistant" else "Set as default assistant")}
             Text("Add Jarvis voice from the Quick Settings edit menu. It opens the voice chooser or stops an active session. It does not start a microphone secretly.",fontSize=13.sp,color=Muted)
             Row(verticalAlignment=Alignment.CenterVertically){
-                Column(Modifier.weight(1f)){Text("Screen understanding");Text("On request, inspect unique accessible controls in the active app. No screenshots or cloud upload.",color=Muted,fontSize=12.sp)}
+                Column(Modifier.weight(1f)){Text("Screen understanding");Text("On request, find search fields and unique accessible controls in the active app. No screenshots or cloud upload.",color=Muted,fontSize=12.sp)}
                 Switch(checked=vm.screenEnabled,onCheckedChange=vm::setScreenUnderstanding)
             }
-            Text("Say read screen → tap option 1 → confirm during system voice.",fontSize=12.sp,color=Mint)
+            Text("Say “find Asim in WhatsApp”, or “read screen” → “tap option 1” → “confirm” during system voice.",fontSize=12.sp,color=Mint)
             Text("System-wide voice needs Android Accessibility access and microphone permission. Start the bounded session from the Agent tab.",fontSize=13.sp,color=Muted)
             OutlinedButton(onClick={runCatching{ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))}}){Text("Manage voice navigation access")}
             OutlinedButton(onClick={appStatus=if(PhoneTools.pinVoiceShortcut(ctx))"Confirm the launcher prompt to add Voice agent to the home screen." else "Your launcher does not support pinned shortcuts."}){Text("Add voice button to home screen")}
