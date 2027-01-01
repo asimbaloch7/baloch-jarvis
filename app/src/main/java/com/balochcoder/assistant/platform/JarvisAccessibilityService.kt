@@ -76,7 +76,7 @@ class JarvisAccessibilityService: AccessibilityService() {
     private fun bounds(node:AccessibilityNodeInfo)=Rect().also(node::getBoundsInScreen)
     fun windowScope():String?=activeRoot()?.let{root->try{"${root.packageName}:${root.windowId}"}finally{release(root)}}
     private fun packageNameOfWindow():String?=activeRoot()?.let{try{it.packageName?.toString()}finally{release(it)}}
-    private fun protectedPackage(pkg:String?):Boolean = pkg==null || pkg==packageName || pkg=="com.android.settings" || pkg=="com.android.systemui" ||
+    private fun protectedPackage(pkg:String?):Boolean = pkg==null || pkg==packageName || pkg=="com.balochcoder.assistant.jarvis" || pkg.startsWith("com.balochcoder.assistant.jarvis.") || pkg=="com.android.settings" || pkg=="com.android.systemui" ||
         pkg.contains("permissioncontroller") || pkg.contains("packageinstaller") || pkg.contains("credential") ||
         pkg.contains("wallet") || pkg.contains("banking") || pkg.contains("authenticator") || pkg.contains("passwordmanager") || pkg.contains("passkey") || pkg.contains("finance")
     @Suppress("DEPRECATION")
@@ -453,3 +453,4 @@ class JarvisAccessibilityService: AccessibilityService() {
         return PhoneTools.execute(this,command)
     }
 }
+
